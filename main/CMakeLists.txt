@@ -30,6 +30,7 @@ idf_component_register(
         alarm_app
         stopwatch_app
         remote_app
+        navigation_app
         brickbreaker_game
         watchface_mgr
         uart_maintainence

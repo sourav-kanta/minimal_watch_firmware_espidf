@@ -29,18 +29,28 @@ void app_manager_add_app(application_t* app) {
 
 static void dispatch_app_update(void* arg, runtime_abort_flag_t* flag) {
     app_update_t* update = (app_update_t*)arg;
+    bool success = true;
     if(!curr_app) {
         ESP_LOGE(TAG, "No application currently active.");
-        return;
+        success = false;
     }
 
-    if(get_system_app_id(curr_app) != update->req_app) {
+    else if(get_system_app_id(curr_app) != update->req_app) {
         ESP_LOGE(TAG, "App no longer in focus. Discarding response");
-        return;
+        success = false;
     }
 
-    if(curr_app->handle_event) {
+    else if(curr_app->handle_event == NULL) {
+        ESP_LOGE(TAG, "No available handler for update type : %u", update->req);
+        success = false;
+    }
+
+    if(success) {
         (curr_app->handle_event)(update);
+    }
+
+    if(update->cleanup_func) {
+        update->cleanup_func(update->data);
     }
 }
 
@@ -56,7 +66,12 @@ static void receive_app_update(const event_t *event) {
     assert(event->payload_len == sizeof(app_update_t));
     ESP_STATIC_ASSERT(sizeof(app_update_t) <= MAX_WORKER_ARG_PAYLOAD, "Worker payload overflow");
     memcpy(work.arg_payload, event->data, sizeof(app_update_t));
-    schedule_user_work(&work); 
+    bool success = schedule_user_work(&work);
+    if(!success) {
+        app_update_t* update = (app_update_t*) event->data;
+        if(update->cleanup_func)
+            update->cleanup_func((void*)update->data);
+    }
 }
 
 void app_manager_init(void) {

@@ -16,7 +16,7 @@ bool create_new_alarm(const application_t* req_app, alarm_t* alarm);
 bool edit_alarm_by_index(const application_t* req_app, int idx, alarm_t* new_alarm);
 bool delete_alarm_by_index(const application_t* req_app, int idx);
 
-bool request_ble_resource(const application_t* app, app_ble_req_t, void* data);
+bool request_resource(const application_t* app, app_req_t, void* data);
 bool set_ui_inactivity_timeout(const application_t* req_app, uint32_t timeout);
 bool set_system_watchface(const application_t* req_app,int index);
 

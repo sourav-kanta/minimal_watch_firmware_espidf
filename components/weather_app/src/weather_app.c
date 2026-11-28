@@ -56,7 +56,7 @@ static application_t weather_app;
 
 static void trigger_dated_weather_request(const date_time_t *target_date) {
     if (!target_date) return;
-    request_ble_resource(&weather_app, DATED_WEATHER_REQUEST, (void*)target_date);
+    request_resource(&weather_app, DATED_WEATHER_REQUEST, (void*)target_date);
 }
 
 static void update_top_card(const hourly_weather_t* curr_weather) {

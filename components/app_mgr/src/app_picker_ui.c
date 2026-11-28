@@ -18,7 +18,7 @@ static lv_coord_t col_dsc[] = {LV_GRID_FR(1),
                                LV_GRID_TEMPLATE_LAST};
 static lv_coord_t *row_dsc;
 
-static const int UI_ICON_DIMENSION_PX   = 32;
+static const int UI_ICON_DIMENSION_PX   = 30;
 static const int UI_LABEL_WIDTH_PX      = 60;
 static const int ANIMATION_SPEED_MS       = 250;
 
@@ -159,7 +159,7 @@ void draw_app_picker_ui(lv_obj_t* root, application_t** apps, uint8_t num_apps) 
             lv_obj_t *icon = lv_image_create(btn);
             lv_image_set_src(icon, apps[i]->ico);
             lv_obj_set_size(icon, UI_ICON_DIMENSION_PX, UI_ICON_DIMENSION_PX);
-            
+
             lv_obj_t *label = lv_label_create(btn);
             lv_label_set_text(label, apps[i]->name);
             lv_obj_set_style_text_font(label, &lv_font_montserrat_10, 0);
