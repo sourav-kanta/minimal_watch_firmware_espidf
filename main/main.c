@@ -22,6 +22,7 @@
 #include <uart_ota.h>
 #include <ir_driver.h>
 
+#include <navigation_app.h>
 #include <settings_app.h>
 #include <weather_app.h>
 #include <alarm_app.h>
@@ -62,6 +63,7 @@ void app_main(void)
     app_manager_init();
     
     /* App registration */
+    app_manager_add_app(get_navigation_app());
     app_manager_add_app(get_weather_app());
     app_manager_add_app(get_settings_app());
     app_manager_add_app(get_alarm_app());

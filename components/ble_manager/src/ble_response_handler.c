@@ -5,6 +5,8 @@
 #include <ble_response_handler.h>
 #include <ble_types.h>
 #include <ble_multichunk_handler.h>
+#include <stdlib.h>
+#include <assert.h>
 
 static const char* TAG = "Response Handler";
 
@@ -175,12 +177,60 @@ static bool parse_notification_payload(const uint8_t *payload, uint16_t len, not
     return true;
 }
 
+static void cleanup_multichunk_app_update(void *arg) {
+    if(arg == NULL) return;
+    generic_buffer_t msg;
+    memcpy(&msg, arg, sizeof(msg));
+    if(msg.data != NULL) {
+        free(msg.data);
+    }
+}
+
 static void handle_ble_multichunk_response(const ble_multichunk_msg_t* msg) {
-    if(!msg) return;
-    switch(msg->opcode) {
-        // Todo add opcode handling
-        default :
+    if (!msg) {
+        return;
+    }
+
+    ESP_LOGI(TAG, "Received a multichunk message of %u bytes", msg->len);
+
+    switch (msg->opcode) {
+        case BLE_OP_MAPFRAME_SEND: {
+            if (!msg->data || msg->len < 2U) {
+                free(msg->data);
+                return;
+            }
+
+            generic_buffer_t data = {
+                .len = msg->len,
+                .data = msg->data,
+            };
+            app_update_t update = {
+                .req_app = msg->req_app,
+                .req = MAP_NAVIGATION_REQUEST,
+                .cleanup_func = cleanup_multichunk_app_update,
+            };
+            static_assert(sizeof(generic_buffer_t) <= sizeof(update.data));
+            memcpy(update.data, &data, sizeof(generic_buffer_t));
+
+            event_t event = {
+                .payload_len = sizeof(update),
+                .data = &update,
+                .ev = EVENT_APP_WORK_SCHEDULE
+            };
+
+            bool success = event_publish(&event);
+            if (!success) {
+                ESP_LOGE(TAG, "Failed to publish map update event");
+                free(msg->data);
+            }
+            // Successful handoff relieves BLE module of buffer lifetime
+            // responsibility, user has to free after use
+            break;
+        }
+
+        default:
             free(msg->data);
+            ESP_LOGW(TAG, "Unhandled multichunk opcode %u", msg->opcode);
             break;
     }
 }
@@ -233,6 +283,7 @@ bool handle_ble_response(const ble_msg_t* msg) {
                 app_update_t update = {
                     .req = DATED_WEATHER_REQUEST,
                     .req_app = msg->hdr.req_app,
+                    .cleanup_func = NULL,
                 };
                 memcpy(update.data, weather_state.hourly_today, sizeof(hourly_weather_t)*24);
                 event_t event = {

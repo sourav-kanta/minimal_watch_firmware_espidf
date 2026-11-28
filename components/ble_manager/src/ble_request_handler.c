@@ -52,6 +52,24 @@ bool handle_ble_request(const ble_req_t *req) {
             }
             break;
         }
+        case MAP_NAVIGATION_CMD : {
+            ble_msg_t new_msg = {
+                .hdr = {
+                    .opcode = BLE_OP_MAPFRAME_SEND,
+                    .len = req->req_data_len,
+                    .req_app = req->app_id
+                }
+            };
+            if(req->req_data_len <= BLE_MAX_PAYLOAD_SIZE) {
+                memcpy(new_msg.payload, req->req_data, req->req_data_len);
+                success = add_ble_msg_to_queue(&new_msg, BLE_TX);
+            }
+            else {
+                ESP_LOGE(TAG, "Invalid payload length %u", req->req_data_len);
+                success = false;
+            }
+            break;
+        }
         default :
             success = false;
             ESP_LOGW(TAG, "Unknown BLE request: %d", req->req_code);

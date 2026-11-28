@@ -120,15 +120,15 @@ bool delete_alarm_by_index(const application_t* req_app, int idx) {
     return alarm_manager_delete_alarm(idx);
 }
 
-bool request_ble_resource(const application_t* req_app, app_ble_req_t req, void* data) {
+bool request_resource(const application_t* req_app, app_req_t req, void* data) {
     if(!req_app) return false;
-    if(!check_app_permission(req_app, APP_PERM_BLE)) {
-        ESP_LOGE(TAG, "BLE app permission not set. Failed!");
-        return false;
-    }
     uint8_t app_id = get_system_app_id(req_app);
     if(req == DATED_WEATHER_REQUEST) {
         assert(data);
+        if(!check_app_permission(req_app, APP_PERM_BLE)) {
+            ESP_LOGE(TAG, "BLE app permission not set. Failed!");
+            return false;
+        }
         date_time_t* req_date = (date_time_t*) data;
         uint8_t payload[4] = { 0xFF & req_date->day,
                                0xFF & req_date->month,
@@ -147,6 +147,26 @@ bool request_ble_resource(const application_t* req_app, app_ble_req_t req, void*
         };
         // Need to update BLE module to memcpy the payload
         return event_publish(&ev);      
+    }
+    if(req == MAP_NAVIGATION_REQUEST) {
+        assert(data);
+        if(!check_app_permission(req_app, APP_PERM_BLE)) {
+            ESP_LOGE(TAG, "BLE app permission not set. Failed!");
+            return false;
+        }
+        uint8_t cmd = *(uint8_t*) data;
+        ble_req_t ble_req = {
+            .req_code = MAP_NAVIGATION_CMD,
+            .app_id = app_id,
+            .req_data = &cmd,
+            .req_data_len = sizeof(cmd)
+        };
+        event_t ev = {
+            .ev = EVENT_BLE_REQUEST,
+            .payload_len = sizeof(ble_req_t),
+            .data = &ble_req
+        };
+        return event_publish(&ev);
     }
     return false;
 }
