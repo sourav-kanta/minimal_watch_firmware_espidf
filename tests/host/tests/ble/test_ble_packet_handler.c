@@ -81,8 +81,7 @@ static void test_tx_empty_fifo(void) {
     reset_environment();
 
     assert(!ble_build_next_packet(packet, TEST_MTU_MIN, &len));
-    assert(len == 1);
-    assert(packet[0] == 0);
+    assert(len == 0);
 
     printf("  PASS\n");
 }
@@ -844,6 +843,132 @@ static void test_tx_payload_contains_magic(void) {
     printf("  PASS\n");
 }
 
+/*
+- Test: TX next message header does not fit at packet tail.
+ *
+- Verifies that when fewer than 4 bytes remain after a message, the next
+- packet starts with MSG_CONT = 0 (not 1) and delivers the queued message cleanly.
+ */
+static void test_tx_header_overflow_continuation_flag(void) {
+    uint8_t packet[247] = {0};
+    uint16_t len = 0;
+
+    ble_msg_t msg1 = make_message(0x31, 0x01, 15, 0x10); // 1 (cont) + 4 + 15 = 20 -> 3 bytes left in MTU 23
+    ble_msg_t msg2 = make_message(0x32, 0x02, 4, 0x50);
+    ble_msg_t rx1, rx2;
+
+    printf("test_tx_header_overflow_continuation_flag...\n");
+
+    reset_environment();
+
+    assert(add_ble_msg_to_queue(&msg1, BLE_TX));
+    assert(add_ble_msg_to_queue(&msg2, BLE_TX));
+
+    // Packet 1 holds only msg1 (3 bytes left < 4-byte header)
+    assert(ble_build_next_packet(packet, TEST_MTU_MIN, &len));
+    assert(len == 20);
+    assert(packet[0] == 0);
+    ble_retrieve_packet(packet, len);
+
+    // Packet 2 starts msg2 fresh: MSG_CONT must be 0
+    assert(ble_build_next_packet(packet, TEST_MTU_MIN, &len));
+    assert(len == 9);
+    assert(packet[0] == 0);
+    assert(packet[1] == BLE_MAGIC);
+    ble_retrieve_packet(packet, len);
+
+    assert(get_next_ble_msg(&rx1, BLE_RX));
+    assert(get_next_ble_msg(&rx2, BLE_RX));
+    assert_message_equal(&msg1, &rx1);
+    assert_message_equal(&msg2, &rx2);
+    assert_rx_empty();
+    assert_tx_empty();
+
+    printf("  PASS\n");
+}
+
+/*
+- Test: TX message header lands in the exact last 4 bytes of MTU.
+ *
+- Verifies that when a non-empty message's 4-byte header fills the tail of
+- packet 1 (0 payload bytes copied), packet 2 opens with MSG_CONT = 1 and
+- starts directly with payload[0] (no duplicate header).
+ */
+static void test_tx_exact_header_fit_no_duplicate(void) {
+    uint8_t packet[247] = {0};
+    uint16_t len = 0;
+
+    ble_msg_t msg1 = make_message(0x41, 0x01, 14, 0x20); // 1 (cont) + 4 + 14 = 19 -> exact 4 bytes left in MTU 23
+    ble_msg_t msg2 = make_message(0x42, 0x02, 5, 0x70);
+    ble_msg_t rx1, rx2;
+
+    printf("test_tx_exact_header_fit_no_duplicate...\n");
+
+    reset_environment();
+
+    assert(add_ble_msg_to_queue(&msg1, BLE_TX));
+    assert(add_ble_msg_to_queue(&msg2, BLE_TX));
+
+    // Packet 1: msg1 + msg2's 4-byte header at bytes [19..22]
+    assert(ble_build_next_packet(packet, TEST_MTU_MIN, &len));
+    assert(len == TEST_MTU_MIN);
+    assert(packet[0] == 0);
+    assert(packet[19] == BLE_MAGIC);
+    assert(packet[20] == msg2.hdr.opcode);
+    assert(packet[21] == msg2.hdr.req_app);
+    assert(packet[22] == msg2.hdr.len);
+    ble_retrieve_packet(packet, len);
+
+    // Packet 2: continuation containing only msg2's payload
+    assert(ble_build_next_packet(packet, TEST_MTU_MIN, &len));
+    assert(len == 6);
+    assert(packet[0] == 1);
+    assert(memcmp(&packet[1], msg2.payload, msg2.hdr.len) == 0);
+    ble_retrieve_packet(packet, len);
+
+    assert(get_next_ble_msg(&rx1, BLE_RX));
+    assert(get_next_ble_msg(&rx2, BLE_RX));
+    assert_message_equal(&msg1, &rx1);
+    assert_message_equal(&msg2, &rx2);
+    assert_rx_empty();
+    assert_tx_empty();
+
+    printf("  PASS\n");
+}
+
+/*
+- Test: TX rejected when effective MTU cannot fit MSG_CONT + 4-byte header.
+ *
+- Verifies that tiny MTUs (< 5) return false with len == 0 without consuming
+- the queued message.
+ */
+static void test_tx_tiny_mtu_rejected(void) {
+    uint8_t packet[247] = {0};
+    uint16_t len = 99;
+
+    ble_msg_t msg = make_message(0x51, 0x01, 3, 0x30);
+
+    printf("test_tx_tiny_mtu_rejected...\n");
+
+    reset_environment();
+
+    assert(add_ble_msg_to_queue(&msg, BLE_TX));
+
+    assert(!ble_build_next_packet(packet, 0, &len));
+    assert(len == 0);
+
+    len = 99;
+    assert(!ble_build_next_packet(packet, 4, &len));
+    assert(len == 0);
+
+    // Message must still be intact in TX FIFO once MTU is valid
+    assert(ble_build_next_packet(packet, TEST_MTU_MIN, &len));
+    assert(len == 8);
+    assert_tx_empty();
+
+    printf("  PASS\n");
+}
+
 static void test_task(void *arg)
 {
     (void)arg;
@@ -912,6 +1037,15 @@ static void test_task(void *arg)
 
     fprintf(stderr, "[TEST] test_round_trip_mtu_matrix\n");
     test_round_trip_mtu_matrix();
+
+    fprintf(stderr, "[TEST] test_tx_header_overflow_continuation_flag\n");
+    test_tx_header_overflow_continuation_flag();
+
+    fprintf(stderr, "[TEST] test_tx_exact_header_fit_no_duplicate\n");
+    test_tx_exact_header_fit_no_duplicate();
+
+    fprintf(stderr, "[TEST] test_tx_tiny_mtu_rejected\n");
+    test_tx_tiny_mtu_rejected();
 
     ble_fifo_deinit();
 

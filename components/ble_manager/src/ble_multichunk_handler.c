@@ -111,25 +111,32 @@ void parse_new_chunk(const ble_msg_t* chunk, response_handler_cb_t handler) {
             }
         }
     }
+    if (parser.state != PARSER_STATE_READ_HEADER && chunk->hdr.req_app != parser.req_app) {
+        ESP_LOGW(TAG, "Multichunk req_app mismatch (%u != %u)",
+                 chunk->hdr.req_app, parser.req_app);
+        // Subsequent chunk or CRC doesnt have same REQ_APP
+        // Non fatal but should be monitored. Duty of android to remain
+        // consistent
+    }
     if(parser.state == PARSER_STATE_READ_CHUNKS) {
         if(parser.curr_chunk_id == 0) {
             // Chunks start after 5 bytes of header
-            chunk_offset = 5;
-            chunk_length -= chunk_offset + 1;
             if(chunk->hdr.len <= 6) {
                 // Too short to be a valid chunk
                 reset_multichunk_parser();
                 return;
             }
+            chunk_offset = 5;
+            chunk_length -= chunk_offset + 1;
         }
         else {
             // For chunk id
-            chunk_length -= 1;
             if(chunk->hdr.len <= 1) {
                 // Too short to be a valid chunk
                 reset_multichunk_parser();
                 return;
             }
+            chunk_length -= 1;
         }
         if (parser.read_size > parser.hdr.total_size) {
             reset_multichunk_parser();

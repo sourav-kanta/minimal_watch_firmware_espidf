@@ -3,9 +3,12 @@
 
 #include <stdint.h>
 
+#define BLE_MAX_BUFFER_SIZE             517
+#define BLE_MAX_TX_RETRIES              5
 #define BLE_MAX_PAYLOAD_SIZE            250
 #define BLE_MAX_MULTICHUNK_SIZE         2048
 #define BLE_FIFO_SIZE                   20
+#define BLE_PREFERRED_MTU               247
 
 #define BLE_MAGIC                       0xA5
 #define BLE_MULTICHUNK_MAGIC            0xB9

@@ -14,7 +14,7 @@ static const char* TAG = "Response Handler";
  * @brief This function extracts bundled hourly_today weather metrics transmitted over BLE
  *
  * @param[in]  payload        Pointer to the source buffer containing raw incoming bytes.
- *                            Must be verified to be at least 197 bytes long before calling.
+ *                            Must be verified to be at least 148 bytes long before calling.
  * @param[out] weather_state  Pointer to the destination destination structure where the
  *                            unpacked fields will be saved.
  *
@@ -87,11 +87,12 @@ static uint32_t parse_date_time_payload(const uint8_t* payload) {
  * @param[out]    dest_buf     Pointer to the destination buffer array inside the struct.
  * @param[in]     dest_max     The absolute maximum size allocated for dest_buf (including \0).
  *
- * @return int 0 on success, negative error code on bounds violations.
+ * @return bool                False on bounds violations.
  */
 static bool extract_lean_string(const uint8_t *payload,
                                uint16_t payload_len, uint16_t *current_idx,
                                char *dest_buf, uint8_t dest_max) {
+    if(dest_max == 0) return false;
     uint16_t idx = *current_idx;
 
     if (idx >= payload_len) {
@@ -107,7 +108,7 @@ static bool extract_lean_string(const uint8_t *payload,
     uint8_t copy_bytes = (str_len < (dest_max - 1)) ? str_len : (dest_max - 1);
 
     memcpy(dest_buf, &payload[idx], copy_bytes);
-    dest_buf[copy_bytes] = '\0'; // Force absolute safe string termination
+    dest_buf[copy_bytes] = '\0';
 
     *current_idx = idx + str_len;
     return true;
@@ -154,7 +155,7 @@ static bool extract_lean_string(const uint8_t *payload,
 static bool parse_notification_payload(const uint8_t *payload, uint16_t len, notification_t *dest) {
     uint16_t idx = 0;
 
-    // Check baseline minimum: 1-byte app ID + 4 tracking lengths
+    // Check baseline minimum: 1-byte app ID + 2 tracking lengths
     if (len < BLE_MSG_MIN_NOTIFICATION_SIZE) {
         return false;
     }
@@ -285,6 +286,7 @@ bool handle_ble_response(const ble_msg_t* msg) {
                     .req_app = msg->hdr.req_app,
                     .cleanup_func = NULL,
                 };
+                static_assert(sizeof(hourly_weather_t)*24 <= sizeof(update.data));
                 memcpy(update.data, weather_state.hourly_today, sizeof(hourly_weather_t)*24);
                 event_t event = {
                     .payload_len = sizeof(update),

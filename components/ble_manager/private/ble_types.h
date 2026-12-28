@@ -5,6 +5,12 @@
 #include <stdint.h>
 
 typedef uint8_t ble_opcode_t;
+typedef enum {
+    BLE_CON_STATE_DISCONNECTED,
+    BLE_CON_STATE_CONNECTED,
+    BLE_CON_STATE_MTU_SET,
+    BLE_CON_STATE_NOTIF_ENABLED,
+} ble_conn_state_t;
 
 #define BLE_OP_TIME_UPDATE          ((ble_opcode_t)0x01)
 #define BLE_OP_WEATHER_UPDATE       ((ble_opcode_t)0x02)
