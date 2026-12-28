@@ -2,6 +2,7 @@
 #define BLE_RESPONSE_HANDLER_H
 
 #include <ble_types.h>
+#include <stdbool.h>
 
 bool handle_ble_response(const ble_msg_t*);
 

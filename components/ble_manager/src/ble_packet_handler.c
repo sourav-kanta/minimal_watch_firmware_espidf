@@ -4,6 +4,7 @@
 #include <string.h>
 #include <ble_fifo.h>
 #include <stdbool.h>
+#include <ble_packet_handler.h>
 
 typedef enum {
     RX_WAIT_MAGIC,
@@ -22,6 +23,7 @@ typedef struct
 {
     ble_msg_t cur_msg;
     uint16_t offset;
+    bool payload_active;
     bool msg_active;
 } tx_ctx_t;
 
@@ -37,6 +39,7 @@ void rx_reset_context(void)
 }
 
 void tx_reset_context(void) {
+    tx_ctx.payload_active = false;
     tx_ctx.msg_active = false;
     tx_ctx.offset = 0;
 }
@@ -101,15 +104,18 @@ void tx_reset_context(void) {
 bool ble_build_next_packet(uint8_t* tx_buffer, uint16_t effective_mtu, uint16_t *out_len)
 {
     if ((out_len==NULL) || (tx_buffer==NULL)) return false;
-
+    if (effective_mtu < (2+BLE_HDR_SIZE)) {
+        *out_len = 0;
+        return false;
+    }
     uint16_t i = 0;
     ESP_LOGD(TAG, "Build packet for MTU : %02u", effective_mtu);
     // packet-level continuation flag
-    tx_buffer[i++] = tx_ctx.msg_active ? 1 : 0;
+    tx_buffer[i++] = tx_ctx.msg_active && tx_ctx.payload_active ? 1 : 0;
 
     while (i < effective_mtu) {
 
-        /* Load next message if needed */
+        // Load next message if needed
         if (!tx_ctx.msg_active) {
             if (!get_next_ble_msg(&tx_ctx.cur_msg, BLE_TX)) {
                 break; // FIFO empty
@@ -122,13 +128,13 @@ bool ble_build_next_packet(uint8_t* tx_buffer, uint16_t effective_mtu, uint16_t 
         uint16_t remaining_msg = tx_ctx.cur_msg.hdr.len - tx_ctx.offset;
         uint16_t remaining_pkt = effective_mtu - i;
 
-        /* Ensure header fits when starting a new message */
-        if (tx_ctx.offset == 0 && remaining_pkt < (1 + BLE_HDR_SIZE)) {
+        // Ensure header fits when starting a new message
+        if (!tx_ctx.payload_active && remaining_pkt < (1 + BLE_HDR_SIZE)) {
             break;
         }
 
-        /* Write message header once per message */
-        if (tx_ctx.offset == 0) {
+        // Write message header once per message
+        if (!tx_ctx.payload_active) {
 
             tx_buffer[i++] = BLE_MAGIC;
 
@@ -137,6 +143,7 @@ bool ble_build_next_packet(uint8_t* tx_buffer, uint16_t effective_mtu, uint16_t 
             tx_buffer[i++] = tx_ctx.cur_msg.hdr.len;
         }
 
+        tx_ctx.payload_active = true;
         remaining_pkt = effective_mtu - i;
         uint16_t chunk = (remaining_msg < remaining_pkt)
                             ? remaining_msg
@@ -146,16 +153,18 @@ bool ble_build_next_packet(uint8_t* tx_buffer, uint16_t effective_mtu, uint16_t 
         i += chunk;
         tx_ctx.offset += chunk;
 
-        /* message complete */
+        // message complete
         if (tx_ctx.offset >= tx_ctx.cur_msg.hdr.len) {
+            tx_ctx.payload_active = false;
             tx_ctx.msg_active = false;
         }
 
-        /* packet full */
+        // packet full
         if (i >= effective_mtu) break;
     }
 
-    *out_len = i;
+    // For empty packets reset len to 0
+    *out_len = (i > 1) ? i : 0;
     return (i > 1);
 }
 
@@ -234,18 +243,22 @@ void ble_retrieve_packet(const uint8_t *pkt, uint16_t len)
      * CONTINUATION HANDLING
      * ========================================================= */
     if (msg_cont == 0) {
-        /* New stream → reset parser */
-        rx_ctx.state = RX_WAIT_MAGIC;
-        rx_ctx.offset = 0;
-        rx_ctx.msg_active = false;
-    }
-    else {
-        /* Continuation expected but no active message → resync */
-        if (!rx_ctx.msg_active) {
-            ESP_LOGE(TAG, "Unexpected continuation packet → resync");
-            rx_ctx.state = RX_WAIT_MAGIC;
-            rx_ctx.offset = 0;
+        if (rx_ctx.msg_active) {
+            ESP_LOGW(TAG, "RX msg (op=0x%02X) truncated at %u/%u bytes",
+                     rx_ctx.cur_msg.hdr.opcode,
+                     rx_ctx.offset,
+                     rx_ctx.cur_msg.hdr.len);
         }
+        rx_reset_context();
+    } else if (msg_cont == 1) {
+        if (!rx_ctx.msg_active) {
+            ESP_LOGW(TAG, "Unexpected continuation packet, resyncing");
+            rx_reset_context();
+        }
+    } else {
+        ESP_LOGE(TAG, "Invalid MSG_CONT flag: 0x%02X, resetting", msg_cont);
+        rx_reset_context();
+        return;
     }
 
     /* =========================================================
